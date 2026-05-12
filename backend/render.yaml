@@ -1,0 +1,43 @@
+services:
+  # 后端 API 服务
+  - type: web
+    name: ai-comic-backend
+    env: python
+    region: oregon
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn src.main:app --host 0.0.0.0 --port $PORT
+    plan: free
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: ai-comic-db
+          property: connectionString
+      - key: REDIS_URL
+        fromRedis:
+          name: ai-comic-redis
+          property: connectionString
+      - key: SECRET_KEY
+        generate: true
+      - key: JWT_SECRET_KEY
+        generate: true
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: DEBUG
+        value: "False"
+
+  # 数据库
+  - type: pserv
+    name: ai-comic-db
+    image: postgres:15-alpine
+    plan: free
+    maxConnections: 5
+    diskCapacityMB: 1024
+    isPublic: false
+    connectionOptions:
+      ssl: true
+
+  # Redis 缓存
+  - type: redis
+    name: ai-comic-redis
+    plan: free
+    maxmemoryPolicy: noeviction

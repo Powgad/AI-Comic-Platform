@@ -1,0 +1,35 @@
+name: 部署后端到 Railway
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'backend/**'
+      - 'requirements.txt'
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 设置 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 安装 Railway CLI
+        run: npm install -g @railway/cli
+
+      - name: 登录 Railway
+        run: railway login --token ${{ secrets.RAILWAY_TOKEN }}
+
+      - name: 部署到 Railway
+        run: |
+          cd backend
+          railway up
+
+      - name: 输出部署 URL
+        run: railway domain

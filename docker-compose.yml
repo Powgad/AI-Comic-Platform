@@ -1,0 +1,103 @@
+version: '3.8'
+
+services:
+  # MySQL数据库
+  mysql:
+    image: mysql:8.0
+    container_name: ai-comic-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpassword
+      MYSQL_DATABASE: ai_comic
+      MYSQL_USER: comic_user
+      MYSQL_PASSWORD: comic_password
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./database/config/mysql.cnf:/etc/mysql/conf.d/custom.cnf
+    networks:
+      - comic-network
+
+  # Redis缓存
+  redis:
+    image: redis:7-alpine
+    container_name: ai-comic-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - comic-network
+    command: redis-server --appendonly yes
+
+  # 后端API
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: ai-comic-backend
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: mysql+aiomysql://comic_user:comic_password@mysql:3306/ai_comic
+      REDIS_URL: redis://redis:6379
+      SECRET_KEY: ${SECRET_KEY:-dev-secret-key-change-in-production}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+    volumes:
+      - ./backend:/app
+      - backend_uploads:/app/uploads
+    depends_on:
+      - mysql
+      - redis
+    networks:
+      - comic-network
+    command: uvicorn src.main:app --host 0.0.0.0 --port 8000 --reload
+
+  # 前端
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: ai-comic-frontend
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    environment:
+      VITE_API_URL: http://localhost:8000
+    depends_on:
+      - backend
+    networks:
+      - comic-network
+    command: npm run dev
+
+  # Celery Worker
+  celery-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: ai-comic-celery
+    volumes:
+      - ./backend:/app
+      - backend_uploads:/app/uploads
+    environment:
+      DATABASE_URL: mysql+aiomysql://comic_user:comic_password@mysql:3306/ai_comic
+      REDIS_URL: redis://redis:6379
+      SECRET_KEY: ${SECRET_KEY:-dev-secret-key-change-in-production}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+    depends_on:
+      - mysql
+      - redis
+    networks:
+      - comic-network
+    command: celery -A src.tasks.celery_app worker --loglevel=info
+
+networks:
+  comic-network:
+    driver: bridge
+
+volumes:
+  mysql_data:
+  redis_data:
+  backend_uploads:
